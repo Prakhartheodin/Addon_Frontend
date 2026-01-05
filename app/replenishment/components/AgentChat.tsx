@@ -63,7 +63,9 @@ const AgentChat: React.FC = () => {
     "Next months sales forecast for PE Mens Full Rib Navy FL in Mumbai?",
     "Give me AS Mens Pique Black FL analysis",
     "Show me top products",
-    "Give me analytics for Mumbai store?"
+    "Give me analytics for Mumbai store?",
+    "Show me raw materials",
+    "Raw materials by Packing Material"
     
   ]);
   
@@ -913,7 +915,18 @@ const AgentChat: React.FC = () => {
           ]
         },
         { command: 'categories', description: 'Get categories' },
-        { command: 'raw materials', description: 'Get raw materials' },
+        {
+          command: 'raw materials',
+          description: 'Get raw materials',
+          subCommands: [
+            { command: 'raw materials', description: 'Get all raw materials (page 1)' },
+            { command: 'raw materials page [number]', description: 'Get raw materials for a specific page (e.g., raw materials page 2)' },
+            { command: 'raw materials by [group name]', description: 'Get raw materials filtered by group (e.g., raw materials by Packing Material)' },
+            { command: 'raw materials type [type]', description: 'Get raw materials filtered by type' },
+            { command: 'raw materials brand [brand]', description: 'Get raw materials filtered by brand' },
+            { command: 'raw materials color [color]', description: 'Get raw materials filtered by color (e.g., raw materials color White)' },
+          ]
+        },
         { command: 'processes', description: 'Get processes' },
         { command: 'attributes', description: 'Get product attributes' },
       ]
@@ -1855,38 +1868,59 @@ Would you like me to analyze your current replenishment strategy or help optimiz
 
       // Apply dark mode and execute scripts only once when message is first rendered
       useEffect(() => {
-        if (messageRef.current && message.html) {
-          // Execute scripts after HTML is rendered
-          setTimeout(async () => {
-            // Extract the main question from the message content for context
-            const mainQuestion = message.content || '';
-            await executeScriptsInHTML(message.html!, mainQuestion, message);
-            onApplyDarkMode(messageRef.current!);
+        if (!messageRef.current || !message.html) return;
+        
+        let timeoutId: NodeJS.Timeout;
+        const clickHandlers: Array<{ button: Element; handler: (e: Event) => void }> = [];
+        
+        // Execute scripts after HTML is rendered
+        timeoutId = setTimeout(async () => {
+          // Check if ref is still valid before accessing it
+          if (!messageRef.current) return;
+          
+          // Extract the main question from the message content for context
+          const mainQuestion = message.content || '';
+          await executeScriptsInHTML(message.html!, mainQuestion, message);
+          
+          // Check again after async operation
+          if (!messageRef.current) return;
+          
+          onApplyDarkMode(messageRef.current);
+          
+          // Initialize pagination button handlers
+          const paginationButtons = messageRef.current.querySelectorAll('.pagination-btn');
+          
+          paginationButtons.forEach(button => {
+            const handler = function(e: Event) {
+              e.preventDefault();
+              e.stopPropagation();
+              
+              const category = (this as HTMLElement).getAttribute('data-category');
+              const page = (this as HTMLElement).getAttribute('data-page');
+              
+              if (category && page) {
+                // Create a custom event that the parent component can listen to
+                const paginationEvent = new CustomEvent('paginationNavigate', {
+                  detail: { category, page },
+                  bubbles: true
+                });
+                document.dispatchEvent(paginationEvent);
+              }
+            };
             
-            // Initialize pagination button handlers
-            const paginationButtons = messageRef.current.querySelectorAll('.pagination-btn');
-            paginationButtons.forEach(button => {
-              button.addEventListener('click', function(e) {
-                e.preventDefault();
-                e.stopPropagation();
-                
-                const category = this.getAttribute('data-category');
-                const page = this.getAttribute('data-page');
-                
-                if (category && page) {
-                  // Create a custom event that the parent component can listen to
-                  const paginationEvent = new CustomEvent('paginationNavigate', {
-                    detail: { category, page },
-                    bubbles: true
-                  });
-                  document.dispatchEvent(paginationEvent);
-                }
-              });
-            });
-            
-            // Follow-up functionality removed - not needed with FAQ API
-          }, 100);
-        }
+            button.addEventListener('click', handler);
+            clickHandlers.push({ button, handler });
+          });
+        }, 100);
+        
+        // Cleanup function
+        return () => {
+          clearTimeout(timeoutId);
+          // Remove all event listeners
+          clickHandlers.forEach(({ button, handler }) => {
+            button.removeEventListener('click', handler);
+          });
+        };
       }, [message.id, message.html, message.content]); // Dependencies for message rendering
 
       return (
